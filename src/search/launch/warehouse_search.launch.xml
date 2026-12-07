@@ -1,0 +1,30 @@
+<launch>
+  <arg name="navigate" default="true"/>
+  <arg name="model" default="yolo11n.pt"/>
+  <arg name="confidence" default="0.45"/>
+  <arg name="max_fps" default="3.0"/>
+  <arg name="device" default="cpu"/>
+  <arg name="spin_dwell_sec" default="1.0"/>
+  <arg name="image_topic" default="/rgbd_camera/image"/>
+  <arg name="depth_topic" default="/rgbd_camera/depth_image"/>
+  <arg name="info_topic" default="/rgbd_camera/camera_info"/>
+  <arg name="optical_frame_override" default=""/>
+
+  <node pkg="detector" exec="person_detector" output="screen">
+    <param name="use_sim_time" value="true"/>
+    <param name="model" value="$(var model)"/>
+    <param name="confidence" value="$(var confidence)"/>
+    <param name="max_fps" value="$(var max_fps)"/>
+    <param name="device" value="$(var device)" type="str"/>
+    <param name="image_topic" value="$(var image_topic)"/>
+  </node>
+
+  <node pkg="search" exec="warehouse_search" output="screen">
+    <param name="use_sim_time" value="true"/>
+    <param name="navigate" value="$(var navigate)"/>
+    <param name="spin_dwell_sec" value="$(var spin_dwell_sec)"/>
+    <param name="depth_topic" value="$(var depth_topic)"/>
+    <param name="info_topic" value="$(var info_topic)"/>
+    <param name="optical_frame_override" value="$(var optical_frame_override)" type="str"/>
+  </node>
+</launch>

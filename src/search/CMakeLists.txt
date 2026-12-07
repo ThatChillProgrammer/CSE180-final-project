@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.16)
+project(search)
+
+find_package(ament_cmake REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
+find_package(navigation REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(vision_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(Threads REQUIRED)
+
+add_executable(warehouse_search src/search_node.cpp)
+target_compile_features(warehouse_search PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(warehouse_search PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+ament_target_dependencies(warehouse_search PUBLIC
+  builtin_interfaces geometry_msgs nav2_msgs navigation rclcpp rclcpp_action
+  sensor_msgs tf2 tf2_geometry_msgs tf2_ros vision_msgs visualization_msgs)
+target_link_libraries(warehouse_search PRIVATE Threads::Threads)
+
+install(TARGETS warehouse_search DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+ament_package()
