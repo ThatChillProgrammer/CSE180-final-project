@@ -56,7 +56,7 @@ Nav2 actions \texttt{/navigate\_to\_pose} and \texttt{/spin} drive the mission. 
 
 YOLO11n publishes person boxes and their confidence in \texttt{Detection2DArray}, with the RGB header preserved. The search uses the nearest aligned depth image within 40 ms and takes the median of valid pixels in the middle half of the box in each dimension. This reduces the effect of walls and floor near box edges. TF2 transforms the resulting point into \texttt{map} at the RGB image timestamp. During a turn the latest robot heading may already differ, which would rotate the estimate away from the actual person.
 
-A detection within 0.60 m in XY of the nearest eligible track updates that track's running mean. Each track accepts at most one detection per image. A track appears in RViz and in the final list after two observations. Two people closer than 0.60 m can still be merged if they are seen separately in successive frames. Simultaneous detections can form separate tracks when both boxes are present.
+A detection within 0.50 m in XY of the nearest track updates that track's running mean. Each track accepts at most one detection per image. A track appears in RViz and in the final list after two observations. At the end of the mission, confirmed tracks within 0.50 m are merged using their detection counts as weights. This can count two nearby people as one.
 
 \vfill
 {\footnotesize Source references.
@@ -81,7 +81,7 @@ I used the occupancy map to select 36 stops with clear views into aisle ends, bo
 At an assumed 5 m range, 98.7\% of free grid samples (0.24 m spacing) had a clear line to a scan location, including the start. The calculation uses a static 2D map. Shelves and spawned objects can still occlude people in Gazebo. \todo{Recheck coverage at the measured detector range.}
 
 \heading{Detector range}
-YOLO11n uses pretrained COCO weights. A starting threshold of 0.45 limits weak boxes while leaving room for small or partly visible people. The detector processes up to three frames per second on CPU.
+YOLO11n uses pretrained COCO weights. A starting threshold of 0.45 limits weak boxes while leaving room for small or partly visible people. The detector processes up to three frames per second on CPU and logs possible people with their YOLO confidence when it reaches 75\%.
 
 \todo{Farthest reliable distance: \rule{0.7cm}{0.3pt}\ m.}\par
 \todo{Hits: \rule{0.6cm}{0.3pt}\ / 10 frames.}\par

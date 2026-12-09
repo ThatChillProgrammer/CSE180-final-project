@@ -342,7 +342,6 @@ private:
         break;
       }
 
-      std::vector<std::pair<std::size_t, const vision_msgs::msg::BoundingBox2D *>> frame_tracks;
       for (const auto & detection : batch.detections) {
         if (const auto point = optical_point(*depth, detection.bbox)) {
           geometry_msgs::msg::PointStamped camera_point;
@@ -355,19 +354,7 @@ private:
           tf2::doTransform(camera_point, map_point, transform);
           const auto & p = map_point.point;
           if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
-            const auto track = warehouse::merge_observation(tracks_, {p.x, p.y, p.z}, stamp);
-            const auto & box = detection.bbox;
-            for (const auto & [other_track, other_box] : frame_tracks) {
-              // Disjoint boxes in one frame are evidence of two separate people.
-              const auto dx = std::abs(box.center.position.x - other_box->center.position.x);
-              const auto dy = std::abs(box.center.position.y - other_box->center.position.y);
-              if (2 * dx >= box.size_x + other_box->size_x ||
-                2 * dy >= box.size_y + other_box->size_y)
-              {
-                separate_tracks_.emplace(std::min(track, other_track), std::max(track, other_track));
-              }
-            }
-            frame_tracks.emplace_back(track, &box);
+            warehouse::merge_observation(tracks_, {p.x, p.y, p.z}, stamp);
           }
         }
       }
@@ -377,7 +364,7 @@ private:
     }
     if (report_requested_) {
       finished_ = true;
-      warehouse::merge_duplicate_tracks(tracks_, std::move(separate_tracks_));
+      warehouse::merge_duplicate_tracks(tracks_);
       publish_people();
       print_results();
     }
@@ -477,7 +464,6 @@ private:
   std::deque<Image::ConstSharedPtr> depth_frames_;
   std::deque<Detections::ConstSharedPtr> pending_;
   std::vector<warehouse::Track> tracks_;
-  warehouse::SeparateTracks separate_tracks_;
   rclcpp::Subscription<Image>::SharedPtr depth_sub_;
   rclcpp::Subscription<CameraInfo>::SharedPtr info_sub_;
   rclcpp::Subscription<Detections>::SharedPtr detection_sub_;

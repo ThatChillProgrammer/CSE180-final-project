@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <set>
-#include <utility>
 #include <vector>
 
 namespace warehouse {
@@ -47,24 +45,20 @@ struct Track {
   std::int64_t last_stamp;
 };
 
-inline constexpr double merge_radius = 0.6;
-using SeparateTracks = std::set<std::pair<std::size_t, std::size_t>>;
+inline constexpr double merge_radius = 0.5;
 
 inline double xy_distance(Point first, Point second)
 {
   return std::hypot(first.x - second.x, first.y - second.y);
 }
 
-inline std::size_t merge_observation(
+inline void merge_observation(
   std::vector<Track> & tracks, Point point, std::int64_t stamp)
 {
   std::size_t nearest = tracks.size();
   double distance = merge_radius;
   for (std::size_t i = 0; i < tracks.size(); ++i) {
     const auto & track = tracks[i];
-    if (stamp <= track.last_stamp) {
-      continue;
-    }
     const double gap = xy_distance(point, track.position);
     if (gap <= distance) {
       distance = gap;
@@ -73,18 +67,21 @@ inline std::size_t merge_observation(
   }
   if (nearest == tracks.size()) {
     tracks.push_back({point, 1, stamp});
-    return nearest;
+    return;
   }
   auto & track = tracks[nearest];
+  // Multiple boxes from one image still count as one observation of the track.
+  if (stamp <= track.last_stamp) {
+    return;
+  }
   ++track.count;
   track.position.x += (point.x - track.position.x) / track.count;
   track.position.y += (point.y - track.position.y) / track.count;
   track.position.z += (point.z - track.position.z) / track.count;
   track.last_stamp = stamp;
-  return nearest;
 }
 
-inline void merge_duplicate_tracks(std::vector<Track> & tracks, SeparateTracks separate)
+inline void merge_duplicate_tracks(std::vector<Track> & tracks)
 {
   // Keep the original indices so a retired track's RViz marker can be deleted.
   while (true) {
@@ -96,7 +93,7 @@ inline void merge_duplicate_tracks(std::vector<Track> & tracks, SeparateTracks s
         continue;
       }
       for (std::size_t j = i + 1; j < tracks.size(); ++j) {
-        if (tracks[j].count < 2 || separate.count({i, j}) != 0) {
+        if (tracks[j].count < 2) {
           continue;
         }
         const double distance = xy_distance(tracks[i].position, tracks[j].position);
@@ -120,18 +117,6 @@ inline void merge_duplicate_tracks(std::vector<Track> & tracks, SeparateTracks s
     keep.position.z += weight * (duplicate.position.z - keep.position.z);
     keep.count = total;
     duplicate.count = 0;
-
-    SeparateTracks updated;
-    for (auto [left, right] : separate) {
-      if (left == second) {
-        left = first;
-      }
-      if (right == second) {
-        right = first;
-      }
-      updated.emplace(std::min(left, right), std::max(left, right));
-    }
-    separate.swap(updated);
   }
 }
 

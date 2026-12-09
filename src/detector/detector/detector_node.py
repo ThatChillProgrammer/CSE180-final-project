@@ -13,6 +13,9 @@ from ultralytics import YOLO
 from vision_msgs.msg import Detection2D, Detection2DArray, ObjectHypothesisWithPose
 
 
+ANNOUNCEMENT_CONFIDENCE = 0.75
+
+
 class PersonDetector(Node):
     def __init__(self):
         super().__init__('person_detector')
@@ -75,6 +78,8 @@ class PersonDetector(Node):
             hypothesis.hypothesis.score = score
             box.results.append(hypothesis)
             output.detections.append(box)
+            if score >= ANNOUNCEMENT_CONFIDENCE:
+                self.get_logger().info(f'Possible person detected (YOLO confidence: {score:.1%})')
         self.publisher.publish(output)
 
 
