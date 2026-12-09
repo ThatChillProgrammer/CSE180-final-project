@@ -45,7 +45,7 @@ struct Track {
   std::int64_t last_stamp;
 };
 
-inline constexpr double merge_radius = 0.5;
+inline constexpr double merge_radius = 0.7;
 
 inline double xy_distance(Point first, Point second)
 {

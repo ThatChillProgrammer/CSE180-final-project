@@ -1,6 +1,7 @@
 #include "geometry.hpp"
 #include "waypoints.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -36,6 +37,7 @@ using MarkerArray = visualization_msgs::msg::MarkerArray;
 constexpr double turn_step = 1.0471975511965976;  // 60 degrees, with overlap in the camera FOV.
 constexpr std::int64_t depth_slop_ns = 40'000'000;
 constexpr std::int64_t pair_wait_ns = 3'000'000'000;
+constexpr double announcement_confidence = 0.75;
 
 Pose make_pose(double x, double y, double yaw)
 {
@@ -355,6 +357,17 @@ private:
           const auto & p = map_point.point;
           if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
             warehouse::merge_observation(tracks_, {p.x, p.y, p.z}, stamp);
+            double confidence = 0.0;
+            for (const auto & result : detection.results) {
+              if (result.hypothesis.class_id == "person") {
+                confidence = std::max(confidence, result.hypothesis.score);
+              }
+            }
+            if (confidence >= announcement_confidence) {
+              RCLCPP_INFO(get_logger(),
+                "Possible person detected (YOLO confidence: %.1f%%) at map (x=%.3f m, y=%.3f m)",
+                confidence * 100.0, p.x, p.y);
+            }
           }
         }
       }
@@ -418,7 +431,7 @@ private:
         output.markers.push_back(deletion);
         continue;
       }
-      if (track.count < 2) {
+      if (track.count < 10) {
         continue;
       }
       auto dot = marker("people", id, Marker::SPHERE);

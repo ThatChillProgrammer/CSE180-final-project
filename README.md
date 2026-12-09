@@ -1,44 +1,10 @@
 # CSE180 Warehouse Search
 
-A TurtleBot 4 searches a Gazebo warehouse, detects people with YOLO11n, and estimates their positions in the ROS 2 `map` frame. Nav2 handles motion and obstacle avoidance. The project contains a Python detector and a C++ search node. The search has no preset person count or target coordinates.
+This ROS 2 Jazzy workspace contains `search` (C++) and `detector` (Python). The included MRTP packages are from Stefano Carpin's public repository at commit `09aee3e8aa8a173be27c7b4fbefd00c095826f96`. See [MRTP](https://github.com/stefanocarpin/MRTP). You can build this copy or copy the two new package directories into the `src/` of your existing lab workspace. Keep its working ROS and Gazebo setup.
 
-![Planned warehouse waypoints](warehouse-waypoints.png)
+## 1. Build in the same environment as your other CSE180 labs
 
-## 1. Start the Docker environment
-
-These commands use Windows WSL and the course’s ROS 2 Jazzy image. Run the Docker commands **in WSL, outside the container**. Start from the extracted `CSE180_Warehouse` folder that contains `src/`.
-
-If you already have `cse180-mrtp` and `cse180-novnc`, reuse them and continue to step 2. Run `sudo docker start cse180-novnc cse180-mrtp` if they are stopped.
-
-For a fresh setup, build the course image locally. This also works if pulling the published MRTP image returned `unauthorized`.
-
-```bash
-git clone https://github.com/stefanocarpin/MRTP.git ~/mrtp-course
-sudo docker build --target base -t cse180-mrtp:local ~/mrtp-course/docker
-```
-
-If the course repository is already cloned, run just the build command with the path to its `docker/` directory. After the build succeeds, start the two containers and copy the project:
-
-```bash
-sudo docker run -d --name cse180-novnc --network host \
-  ghcr.io/ucmercedrobotics/docker-novnc
-
-sudo docker run -d --name cse180-mrtp --network host \
-  --entrypoint /bin/sleep cse180-mrtp:local infinity &&
-sudo docker cp "$PWD/." cse180-mrtp:/MRTP/
-```
-
-If you already have a working noVNC container, start or reuse it and run only the MRTP commands. Open [noVNC](http://localhost:8080/vnc.html) in your Windows browser to see Gazebo and RViz. The project uses the display and host networking from the [course Docker setup](https://github.com/stefanocarpin/MRTP/blob/main/docker/README.md).
-
-## 2. Install dependencies and build once
-
-Enter the MRTP container from WSL:
-
-```bash
-sudo docker exec -it -w /MRTP cse180-mrtp bash
-```
-
-Run the rest of this section **inside the container**. First check that these packages are available:
+In the Jazzy class container, go to the directory with `src/`. On macOS, run these commands **inside** the ROS container and use your existing noVNC desktop for Gazebo and RViz.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -48,25 +14,27 @@ ros2 pkg prefix vision_msgs
 ros2 pkg prefix cv_bridge
 ```
 
-If a check reports a missing package, the corresponding apt packages are `ros-jazzy-nav2-minimal-tb4-sim`, `ros-jazzy-nav2-bringup`, `ros-jazzy-vision-msgs`, and `ros-jazzy-cv-bridge`. Install the missing packages inside the container with apt. The course image should also have `colcon`, `ros_gz`, and the ROS launch tools.
+If those packages are missing, install them with your usual container or system package manager. On Ubuntu 24.04 with the ROS Jazzy apt repository configured, the package names are `ros-jazzy-nav2-minimal-tb4-sim`, `ros-jazzy-nav2-bringup`, `ros-jazzy-vision-msgs`, and `ros-jazzy-cv-bridge`. The standard setup also needs `ros-jazzy-ros-gz`, `ros-jazzy-launch-xml`, `ros-jazzy-teleop-twist-keyboard` and `colcon`.
 
 ```bash
 /usr/bin/python3 -m venv --system-site-packages .warehouse-venv
 source .warehouse-venv/bin/activate
-python -m pip install --upgrade 'numpy<2' typing_extensions ultralytics
 export PYTHONPATH="$VIRTUAL_ENV/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}"
-
-python -c 'from ultralytics import YOLO; print("YOLO import OK")'
-python "$(command -v colcon)" build --symlink-install --packages-up-to search gazeboenvs
+python -m pip install --upgrade 'numpy<2' 'setuptools>=77.0.3,<80' typing_extensions ultralytics
+python -c 'from typing_extensions import Format; from ultralytics import YOLO; print("YOLO import OK")'
+python "$(command -v colcon)" build --base-paths src --symlink-install --packages-up-to search gazeboenvs
+source install/setup.bash
 ```
 
-The virtual environment can import ROS packages installed with apt. Putting its packages first in `PYTHONPATH` prevents the course image’s older system copy of `typing_extensions` from shadowing the version PyTorch needs. The NumPy bound keeps compatibility with Jazzy builds of `cv_bridge` that use the NumPy 1 ABI.
+The venv uses the system Python ABI so it can import the distro's ROS packages. The NumPy bound keeps compatibility with Jazzy builds of `cv_bridge` compiled against NumPy 1. Putting the venv first in `PYTHONPATH` lets PyTorch import the newer `typing_extensions`. The `setuptools` range satisfies PyTorch’s minimum and keeps `colcon --symlink-install` working. The detector downloads `yolo11n.pt` on first use if it is missing. To prepare the weights before the demo, run this once while online.
 
-The detector downloads `yolo11n.pt` on its first launch. To download it ahead of time, run `python -c 'from ultralytics import YOLO; YOLO("yolo11n.pt")'` in `/MRTP` while online.
+```bash
+python -c 'from ultralytics import YOLO; YOLO("yolo11n.pt")'
+```
 
-## 3. Run the project
+## 2. Start the warehouse and inspect the live topics
 
-**Terminal 1 — Gazebo, Nav2, and RViz.** Enter the container from WSL with `sudo docker exec -it -w /MRTP cse180-mrtp bash`, then run:
+Launch this in terminal 1. Use the same ROS domain in each new terminal and source the workspace before using its packages.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -74,9 +42,85 @@ source install/setup.bash
 ros2 launch gazeboenvs tb4_warehouse.launch.py use_rviz:=True use_sim_time:=true
 ```
 
-Leave this terminal running. Wait for the robot and map to appear in noVNC.
+In terminal 2, inspect the running system. Use a free-space/open-door view when checking for an out-of-range pixel. `--no-arr` hides the pixel payload but retains the image headers. Use the final command to observe a payload. A surface such as a far wall still produces a valid depth.
 
-**Terminal 2 — Person detection and autonomous search.** Enter the same container from a second WSL terminal, then run:
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 topic list -t
+ros2 topic echo /rgbd_camera/image --once --no-arr --qos-reliability best_effort
+ros2 topic echo /rgbd_camera/depth_image --once --no-arr --qos-reliability best_effort
+ros2 topic echo /rgbd_camera/camera_info --once --qos-reliability best_effort
+ros2 run tf2_ros tf2_echo base_footprint oakd_rgb_camera_optical_frame --ros-args -p use_sim_time:=true
+ros2 action list -t
+gz model --list
+ros2 topic echo /rgbd_camera/depth_image --once --qos-reliability best_effort
+```
+
+The source-derived default positions are Standing `(1, -1, 0)` and Walking `(-12, 15, 0)`. Verify them in the Gazebo Entity Tree and Pose component or look them up in `$(ros2 pkg prefix --share nav2_minimal_tb4_sim)/worlds/warehouse.sdf`. AMCL is configured for the default spawn pose `(2.12, -21.30, 1.57 rad)`. If the map transform is missing, use RViz **2D Pose Estimate** at the actual robot position and orientation.
+
+### Load a different Gazebo world or Nav2 map
+
+Stop the current search and Gazebo launches with **Ctrl+C**. If your new file is an SDF world, copy it from your WSL shell into the container. Replace the example filename with your own.
+
+```bash
+sudo docker cp ./new_warehouse.sdf cse180-mrtp:/MRTP/new_warehouse.sdf
+```
+
+Inside the container, from the workspace where you ran the build, source the environment and launch the new world:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch gazeboenvs tb4_warehouse.launch.py \
+  use_rviz:=True use_sim_time:=true \
+  world:=/MRTP/new_warehouse.sdf
+```
+
+If the new SDF only moves or adds people in the same warehouse layout, the default Nav2 map and search waypoints still apply. Start the search as usual in terminal 2.
+
+If the building layout changes, copy the matching Nav2 map YAML and the image it references into the container together. For example, if both are in a local folder named `maps`, run this from WSL:
+
+```bash
+sudo docker cp ./maps cse180-mrtp:/MRTP/
+```
+
+Then use the container path to the YAML with `map:=`. When you only need to change the Nav2 map, omit `world:=`.
+
+```bash
+ros2 launch gazeboenvs tb4_warehouse.launch.py \
+  use_rviz:=True use_sim_time:=true \
+  world:=/MRTP/new_warehouse.sdf \
+  map:=/MRTP/maps/new_warehouse.yaml
+```
+
+For a different layout or robot spawn, check the robot’s localization in RViz and use **2D Pose Estimate** if needed. Update the search waypoints for a different layout.
+
+## 3. Teleop and measure the detector
+
+In terminal 2, keep the simulation running and start the detector and projection with navigation disabled.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source .warehouse-venv/bin/activate
+source install/setup.bash
+export PYTHONPATH="$VIRTUAL_ENV/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+ros2 launch search warehouse_search.launch.xml navigate:=false
+```
+
+In terminal 3, run teleop. Check the type of `/cmd_vel` first. Use `stamped:=true` when the installed setup uses `TwistStamped`. The referenced TB4 bridge uses `Twist` and the default.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic type /cmd_vel
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p use_sim_time:=true
+```
+
+Use another terminal for `ros2 topic echo /search/detections --field detections`. Face one person from far away and approach in steps. At each stop, observe 10 messages, including empty arrays. Record the largest horizontal separation with at least 8 detections out of 10 frames. Compute separation in meters from the robot and person Gazebo XY poses using Euclidean distance. Record the model, threshold, model pose and frame counts at each stop. If the measured range is shorter than 5 m, add waypoints to the gaps in `src/search/src/waypoints.hpp` and update the report map using an RViz screenshot of `/search/waypoints`.
+
+## 4. Run the autonomous mission
+
+Stop teleop and the manual-mode launch. Restart the simulation at its default pose for a fresh default-world test. In terminal 2, activate the detector environment and launch the search:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -86,57 +130,14 @@ export PYTHONPATH="$VIRTUAL_ENV/lib/python3.12/site-packages${PYTHONPATH:+:$PYTH
 ros2 launch search warehouse_search.launch.xml
 ```
 
-Terminal 2 shows detector readiness, waypoint progress, and the final map coordinates and detection counts after the robot returns to its starting pose. The search can take several minutes, especially when Gazebo runs below real time. In RViz, set **Fixed Frame** to `map` and add **MarkerArray** displays for `/search/waypoints` and `/search/markers`. Set their durability to **Transient Local** to see markers published before the displays were added.
+In RViz, use Fixed Frame `map` and add MarkerArray displays for `/search/markers` and `/search/waypoints`. Set their Durability Policy to **Transient Local** if adding the displays after startup. The node counts distinct frames, displays tracks with at least two hits, returns to its captured starting pose and prints the final map estimates and counts in the terminal. It remains running to keep the final markers available. A 36-stop route with full spins takes several minutes in simulation time and can take longer when Gazebo runs below real time.
 
-If you edit only the C++ search code, copy your changes into the container’s `/MRTP/src/search/` and rebuild with `python "$(command -v colcon)" build --symlink-install --packages-select search` in the activated environment. Source `install/setup.bash` again before launching.
+A warning about alignment means the detection, depth and camera calibration should be checked together. With a class image that uses different topic names, pass `image_topic:=...`, `depth_topic:=...`, and `info_topic:=...` to the launch. If a bridge labels physically aligned RGB-D data using the wrong frame ID, verify alignment, then provide the real TF optical frame with `optical_frame_override:=oakd_rgb_camera_optical_frame`. If inference falls behind the depth/TF buffer, try `max_fps:=2.0` or a faster device. Start both nodes again after resetting the simulation clock.
 
-## How the code works
+## 5. Fill in the test results before submitting
 
-| File | Responsibility |
-| --- | --- |
-| [tb4_warehouse.launch.py](src/gazeboenvs/launch/tb4_warehouse.launch.py) | Starts the simulated TurtleBot, warehouse map, Nav2, and optional RViz. |
-| [warehouse_search.launch.xml](src/search/launch/warehouse_search.launch.xml) | Starts the Python detector and C++ search node with simulation time. Exposes launch arguments such as model, confidence, frame rate, and camera topics. |
-| [detector_node.py](src/detector/detector/detector_node.py) | Runs YOLO on RGB images and publishes timestamped 2D person bounding boxes. |
-| [search_node.cpp](src/search/src/search_node.cpp) | Runs the route, matches detections to depth, projects points into the map, publishes markers, and prints the final results. |
-| [geometry.hpp](src/search/src/geometry.hpp) | Converts raw depth to meters, implements the pinhole projection, and associates and merges person tracks. |
-| [waypoints.hpp](src/search/src/waypoints.hpp) | Defines the ordered set of 36 map positions used by the search. |
+1. Pair the two estimates to the two known models and compute XY error as `hypot(x_est - x_true, y_est - y_true)`. Record the number of detections supporting each estimate and check the 0.5 m target.
+2. Use Gazebo's resource spawner to add people at fresh positions. Put one partly behind a shelf and one in a weakly viewed pocket. Record one observed failure, such as the person being missed or the median landing on a foreground shelf, and use the RViz/terminal output to check its cause.
+3. Edit `Warehouse_Report.tex` with the live values and run `pdflatex Warehouse_Report.tex` from this directory. Submit the completed two-page report and the workspace ZIP. Zip the workspace sources and assets after any fixes. Generated `build/`, `install/`, `log/`, and the Python virtual environment are recreated by the setup steps.
 
-### Navigation
-
-`Search::wait_for_start()` waits for the Nav2 `navigate_to_pose` and `spin` action servers, camera data, the detector publisher, and a TF transform from the robot base into `map`. It captures the starting pose. `run_mission()` scans at the start, visits each waypoint with MRTP’s `Navigator`, and scans at each successfully reached stop. A scan uses six 60-degree turns with pauses so the camera can observe each direction. Nav2 plans and follows the path between stops using its costmaps. The lines in the waypoint figure show an estimate of the route on the static map.
-
-### RGB detection and depth projection
-
-1. `PersonDetector.detect()` reads `/rgbd_camera/image` and converts each selected image to BGR for YOLO. It keeps class `person` at confidence **0.45** or higher and processes up to **3 frames per second** on the CPU. It publishes `vision_msgs/msg/Detection2DArray` to `/search/detections` with the original image header. Empty arrays indicate that a processed frame contained no accepted detections.
-2. `Search::process_pending()` matches each RGB timestamp to the nearest depth image within **40 ms**. It checks that depth and calibration dimensions agree and that the input frames match. `optical_point()` takes the median valid depth in the box’s central half-width and half-height. It handles `32FC1` depth in meters and `16UC1` depth in millimeters. The default maximum accepted median depth is **8 m**. This is a code cutoff. Measure reliable detection range separately for the report.
-3. `warehouse::deproject()` uses the camera intrinsics from `/rgbd_camera/camera_info`. For box center `(u, v)` and forward depth `z`, the optical point in meters is `x = (u − cx) × z / fx`, `y = (v − cy) × z / fy`, and `z = z`. The optical frame is right, down, forward. TF2 transforms the point into `map` at the **RGB image timestamp**, which matters when the robot is moving or spinning.
-
-### Tracking and duplicate handling
-
-`merge_observation()` looks for the nearest eligible track within **0.6 m** in map XY and updates its running mean. A track accepts one observation per frame. If a detection has no eligible match, it creates a new track. Two observations from different frames are required for a track to appear as a person marker.
-
-Two tracks can start over 0.6 m apart and move closer as more measurements arrive. After the return trip, `merge_duplicate_tracks()` checks the final estimates again. It merges confirmed tracks within 0.6 m and weights their positions by detection count. If the camera saw two tracks in separate, non-overlapping boxes in the same frame, the search keeps them separate. The final marker update removes retired tracks. Two close people can still be merged if they were never observed in separate boxes.
-
-## Verify the run
-
-The default warehouse provides these ground-truth map positions in meters:
-
-| Gazebo model | Ground truth `(x, y)` |
-| --- | ---: |
-| Standing | `(1.00, -1.00)` |
-| Walking | `(-12.00, 15.00)` |
-
-Compare each final estimate with the corresponding Gazebo pose using `hypot(x_est - x_true, y_est - y_true)`. Record the final count, positions, errors, and detection counts in [Warehouse_Report.tex](Warehouse_Report.tex). Use the terminal output from an actual Gazebo run for the results table.
-
-To measure detector range, stop any autonomous search and relaunch with `navigate:=false`. In a separate sourced container shell, run teleop with `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p use_sim_time:=true`. If `ros2 topic type /cmd_vel` reports `geometry_msgs/msg/TwistStamped`, add `-p stamped:=true`. Use `ros2 topic echo /search/detections --field detections` to count hits, including empty arrays. Face one person and sample ten arrays per distance. Record the farthest distance with at least eight hits. For the custom placement tests, add people in Gazebo, including one partly behind a shelf and one in a poorly covered area, and document a failure you actually observe.
-
-### Useful checks inside the container
-
-| Symptom | What to check |
-| --- | --- |
-| `ImportError` for `Format` from `typing_extensions` | Activate `.warehouse-venv`, upgrade `typing_extensions` inside it, and repeat the `PYTHONPATH` export from terminal 2. |
-| Search startup times out | Confirm Gazebo is running and unpaused. Check `ros2 topic echo /clock --once`, `ros2 action list -t`, and `ros2 run tf2_ros tf2_echo map base_footprint --ros-args -p use_sim_time:=true`. If AMCL has no pose, use RViz **2D Pose Estimate** at the robot’s actual pose. |
-| No person markers | Check `/search/detections` for nonempty arrays and inspect the search log for depth alignment or timestamped TF warnings. Check the RViz marker display and durability. |
-| Camera topics differ | Use `ros2 topic list -t` and pass `image_topic:=...`, `depth_topic:=...`, or `info_topic:=...` as needed. If the bridge mislabeled aligned images, verify the physical alignment before using `optical_frame_override:=oakd_rgb_camera_optical_frame`. |
-
-The included MRTP packages are from Stefano Carpin’s [Mobile Robotics: Theory and Practice repository](https://github.com/stefanocarpin/MRTP) at commit `09aee3e8aa8a173be27c7b4fbefd00c095826f96`. See [MRTP-LICENSE](MRTP-LICENSE).
+The waypoint figure uses the Nav2 Jazzy warehouse occupancy map. Its connecting lines show a static-map route estimate. Nav2 computes the actual path for each leg using the live costmaps.
