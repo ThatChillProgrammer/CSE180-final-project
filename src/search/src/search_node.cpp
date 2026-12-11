@@ -453,7 +453,7 @@ private:
     int people = 0;
     RCLCPP_INFO(get_logger(), "Final list in map coordinates (meters)");
     for (const auto & track : tracks_) {
-      if (track.count >= 10) {
+      if (track.count >= 8) {
         RCLCPP_INFO(get_logger(), "Person %d: x=%.3f y=%.3f, detections=%d",
           ++people, track.position.x, track.position.y, track.count);
       }
